@@ -15,11 +15,41 @@ clean-targets:
   - "target"
   - "dbt_packages"
 
+query-comment:
+  comment: '{"datacloud": "antigravity", "env": "demo", "pipeline": "dbt_ecommerce"}'
+  job-label: true
+
 models:
   ecommerce_analytics:
+    +persist_docs:
+      relation: true
+      columns: true
+    +labels:
+      datacloud: antigravity
+      env: demo
     staging:
       +materialized: view
       +schema: staging
     marts:
       +materialized: table
       +schema: marts
+
+seeds:
+  ecommerce_analytics:
+    +schema: marts
+    +persist_docs:
+      relation: true
+      columns: true
+    +labels:
+      datacloud: antigravity
+      env: demo
+
+snapshots:
+  ecommerce_analytics:
+    +schema: marts
+    +persist_docs:
+      relation: true
+      columns: true
+    +labels:
+      datacloud: antigravity
+      env: demo

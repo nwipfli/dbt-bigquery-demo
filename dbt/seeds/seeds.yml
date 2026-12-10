@@ -1,0 +1,33 @@
+version: 2
+
+seeds:
+  - name: country_regions
+    description: "Reference lookup mapping ISO 3166-1 alpha-2 country codes to sales regions and billing currencies."
+    config:
+      group: marketing
+      column_types:
+        country_code: string
+        country_name: string
+        sales_region: string
+        currency_code: string
+    columns:
+      - name: country_code
+        description: "ISO 3166-1 alpha-2 country code primary key"
+        tests:
+          - unique
+          - not_null
+      - name: country_name
+        description: "Full English country name"
+        tests:
+          - not_null
+      - name: sales_region
+        description: "Commercial sales territory (AMER, EMEA, APAC)"
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['AMER', 'EMEA', 'APAC']
+      - name: currency_code
+        description: "ISO 4217 local currency code"
+        tests:
+          - not_null

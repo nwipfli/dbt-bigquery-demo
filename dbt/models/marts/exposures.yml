@@ -1,0 +1,29 @@
+version: 2
+
+exposures:
+  - name: executive_revenue_dashboard
+    label: "Executive Finance & Revenue Dashboard"
+    type: dashboard
+    maturity: high
+    url: https://console.cloud.google.com/bigquery
+    description: "Executive Looker BI dashboard reporting daily net revenue, AOV, and order fulfillment trends."
+    depends_on:
+      - ref('fct_daily_revenue')
+      - ref('fct_orders')
+      - metric('net_revenue')
+    owner:
+      name: Finance BI Team
+      email: finance-bi@example.com
+
+  - name: customer_churn_ml_pipeline
+    label: "Customer Churn & LTV Prediction Pipeline"
+    type: ml
+    maturity: medium
+    url: https://console.cloud.google.com/vertex-ai
+    description: "Vertex AI tabular training pipeline consuming Customer 360 and cohort LTV features."
+    depends_on:
+      - ref('dim_customers')
+      - ref('fct_customer_lifetime_value')
+    owner:
+      name: Applied ML Engineering
+      email: ml-platform@example.com

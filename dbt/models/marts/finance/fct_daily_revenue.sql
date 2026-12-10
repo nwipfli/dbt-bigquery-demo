@@ -1,12 +1,23 @@
 {{
     config(
         materialized = 'table',
+        partition_by = {
+            'field': 'order_date',
+            'data_type': 'date',
+            'granularity': 'day'
+        },
         tags = ['finance']
     )
 }}
 
 with orders as (
-    select * from {{ ref('fct_orders') }}
+    select
+        order_date,
+        order_id,
+        order_status,
+        gross_order_amount,
+        net_order_revenue
+    from {{ ref('fct_orders') }}
 )
 
 select

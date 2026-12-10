@@ -5,10 +5,19 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 6.0"
     }
+    google-beta = {
+      source  = "hashicorp/google-beta"
+      version = "~> 6.0"
+    }
   }
 }
 
 provider "google" {
+  project = var.project_id
+  region  = var.region
+}
+
+provider "google-beta" {
   project = var.project_id
   region  = var.region
 }
@@ -18,15 +27,26 @@ data "google_project" "project" {
   project_id = var.project_id
 }
 
-# Required Google Cloud APIs for BigQuery, Data Lineage, and Knowledge Catalog
+# Required Google Cloud APIs for BigQuery, Data Lineage, Knowledge Catalog, and IAM
 locals {
   services = [
     "bigquery.googleapis.com",
     "datalineage.googleapis.com",
-    "datacatalog.googleapis.com",
     "dataplex.googleapis.com",
-    "storage.googleapis.com"
+    "storage.googleapis.com",
+    "iam.googleapis.com",
+    "iamcredentials.googleapis.com"
   ]
+
+  dbt_runner_roles = toset([
+    "roles/dataplex.metadataJobOwner",
+    "roles/dataplex.entryGroupOwner",
+    "roles/dataplex.entryOwner",
+    "roles/dataplex.catalogViewer",
+    "roles/bigquery.jobUser",
+    "roles/bigquery.dataEditor",
+    "roles/serviceusage.serviceUsageConsumer"
+  ])
 }
 
 resource "google_project_service" "required_apis" {
@@ -34,6 +54,15 @@ resource "google_project_service" "required_apis" {
   project            = var.project_id
   service            = each.key
   disable_on_destroy = false
+}
+
+# Ensure the Dataplex Knowledge Catalog Service Agent exists before IAM bindings
+resource "google_project_service_identity" "dataplex_sa" {
+  provider = google-beta
+  project  = var.project_id
+  service  = "dataplex.googleapis.com"
+
+  depends_on = [google_project_service.required_apis]
 }
 
 # BigQuery Datasets
@@ -99,6 +128,16 @@ resource "google_storage_bucket" "dbt_metadata_staging" {
   location                    = var.region
   force_destroy               = true
   uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+
+  lifecycle_rule {
+    condition {
+      age = 7
+    }
+    action {
+      type = "Delete"
+    }
+  }
 
   labels = {
     env  = "demo"
@@ -112,7 +151,41 @@ resource "google_storage_bucket" "dbt_metadata_staging" {
 resource "google_storage_bucket_iam_member" "dataplex_sa_viewer" {
   bucket = google_storage_bucket.dbt_metadata_staging.name
   role   = "roles/storage.objectViewer"
-  member = "serviceAccount:service-${data.google_project.project.number}@gcp-sa-dataplex.iam.gserviceaccount.com"
+  member = "serviceAccount:${google_project_service_identity.dataplex_sa.email}"
 
-  depends_on = [google_storage_bucket.dbt_metadata_staging]
+  depends_on = [
+    google_storage_bucket.dbt_metadata_staging,
+    google_project_service_identity.dataplex_sa,
+    google_dataplex_entry_group.dbt_metadata
+  ]
+}
+
+# Least-privilege Pipeline Service Account for dbt & Knowledge Catalog ingestion
+resource "google_service_account" "dbt_runner" {
+  account_id   = "${var.dataset_prefix}-dbt-runner"
+  display_name = "dbt & Knowledge Catalog Pipeline Runner"
+  description  = "Dedicated least-privilege identity for dbt BigQuery builds and Dataplex metadata imports"
+  project      = var.project_id
+
+  depends_on = [google_project_service.required_apis]
+}
+
+resource "google_project_iam_member" "dbt_runner_roles" {
+  for_each = local.dbt_runner_roles
+  project  = var.project_id
+  role     = each.value
+  member   = "serviceAccount:${google_service_account.dbt_runner.email}"
+}
+
+resource "google_storage_bucket_iam_member" "dbt_runner_staging" {
+  bucket = google_storage_bucket.dbt_metadata_staging.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.dbt_runner.email}"
+}
+
+resource "google_service_account_iam_member" "dbt_runner_impersonators" {
+  for_each           = toset(var.runner_impersonators)
+  service_account_id = google_service_account.dbt_runner.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = each.value
 }

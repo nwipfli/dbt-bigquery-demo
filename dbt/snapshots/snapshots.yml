@@ -1,0 +1,22 @@
+version: 2
+
+snapshots:
+  - name: snp_products
+    description: "SCD Type-2 historical snapshot tracking product catalog prices, costs, and margin changes over time."
+    config:
+      group: operations
+    columns:
+      - name: product_id
+        description: "Natural key identifying the product"
+      - name: product_name
+        description: "Product display name at snapshot validity window"
+      - name: category
+        description: "Merchandising category at snapshot validity window"
+      - name: price
+        description: "Retail selling price valid during snapshot window"
+      - name: cost
+        description: "Unit procurement cost valid during snapshot window"
+      - name: margin_percentage
+        description: "Gross margin percentage valid during snapshot window"
+      - name: _ingested_at
+        description: "Ingestion timestamp driving SCD Type-2 change detection"

@@ -1,12 +1,22 @@
 {{
     config(
         materialized = 'table',
+        cluster_by = ['category', 'margin_tier'],
         tags = ['operations']
     )
 }}
 
 with products as (
-    select * from {{ ref('stg_products') }}
+    select
+        product_id,
+        product_name,
+        category,
+        price,
+        cost,
+        gross_margin_per_unit,
+        margin_percentage,
+        created_at
+    from {{ ref('stg_products') }}
 )
 
 select

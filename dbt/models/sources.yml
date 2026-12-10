@@ -9,10 +9,10 @@ sources:
       - name: raw_customers
         description: "Raw customer registration records"
         config:
-          loaded_at_field: signup_date
+          loaded_at_field: _ingested_at
           freshness:
-            warn_after: {count: 7, period: day}
-            error_after: {count: 30, period: day}
+            warn_after: {count: 24, period: hour}
+            error_after: {count: 72, period: hour}
         columns:
           - name: customer_id
             description: "Primary key for customers"
@@ -21,64 +21,120 @@ sources:
               - not_null
           - name: first_name
             description: "Synthetically generated customer first name (Faker mock data)"
-            meta:
-              is_synthetic: true
+            config:
+              meta:
+                is_synthetic: true
           - name: last_name
             description: "Synthetically generated customer last name (Faker mock data)"
-            meta:
-              is_synthetic: true
+            config:
+              meta:
+                is_synthetic: true
           - name: email
             description: "Synthetically generated mock customer email (RFC 2606 compliant @example.com)"
-            meta:
-              is_synthetic: true
+            config:
+              meta:
+                is_synthetic: true
+          - name: country
+            description: "ISO 3166-1 alpha-2 country code of customer registration"
+          - name: signup_date
+            description: "UTC timestamp when customer registered"
+          - name: _ingested_at
+            description: "UTC timestamp when the ingestion batch loaded this record into BigQuery"
 
       - name: raw_products
         description: "Raw product catalog data"
         config:
-          loaded_at_field: created_at
+          loaded_at_field: _ingested_at
           freshness:
-            warn_after: {count: 730, period: day}
-            error_after: {count: 1000, period: day}
+            warn_after: {count: 24, period: hour}
+            error_after: {count: 72, period: hour}
         columns:
           - name: product_id
             description: "Primary key for products"
             tests:
               - unique
               - not_null
+          - name: product_name
+            description: "Display name of the product"
+          - name: category
+            description: "Merchandising product category"
+          - name: price
+            description: "Catalog retail selling price"
+          - name: cost
+            description: "Unit procurement cost"
+          - name: created_at
+            description: "UTC timestamp when product was added to catalog"
+          - name: _ingested_at
+            description: "UTC timestamp when the ingestion batch loaded this record into BigQuery"
 
       - name: raw_orders
         description: "Raw transactional order headers"
         config:
-          loaded_at_field: order_timestamp
+          loaded_at_field: _ingested_at
           freshness:
-            warn_after: {count: 2, period: day}
-            error_after: {count: 7, period: day}
+            warn_after: {count: 24, period: hour}
+            error_after: {count: 72, period: hour}
         columns:
           - name: order_id
             description: "Primary key for orders"
             tests:
               - unique
               - not_null
+          - name: customer_id
+            description: "Foreign key referencing raw_customers.customer_id"
+          - name: order_status
+            description: "Lifecycle status of the order (completed, shipped, cancelled, returned)"
+          - name: order_timestamp
+            description: "UTC timestamp when the order was placed"
+          - name: _ingested_at
+            description: "UTC timestamp when the ingestion batch loaded this record into BigQuery"
 
       - name: raw_order_items
         description: "Raw line item details per order"
+        config:
+          loaded_at_field: _ingested_at
+          freshness:
+            warn_after: {count: 24, period: hour}
+            error_after: {count: 72, period: hour}
         columns:
           - name: order_item_id
             description: "Primary key for order line items"
             tests:
               - unique
               - not_null
+          - name: order_id
+            description: "Foreign key referencing raw_orders.order_id"
+          - name: product_id
+            description: "Foreign key referencing raw_products.product_id"
+          - name: quantity
+            description: "Units ordered in this line item"
+          - name: unit_price
+            description: "Unit price captured at order time"
+          - name: _ingested_at
+            description: "UTC timestamp when the ingestion batch loaded this record into BigQuery"
 
       - name: raw_payments
         description: "Raw payment transactions associated with orders"
         config:
-          loaded_at_field: payment_timestamp
+          loaded_at_field: _ingested_at
           freshness:
-            warn_after: {count: 2, period: day}
-            error_after: {count: 7, period: day}
+            warn_after: {count: 24, period: hour}
+            error_after: {count: 72, period: hour}
         columns:
           - name: payment_id
             description: "Primary key for payments"
             tests:
               - unique
               - not_null
+          - name: order_id
+            description: "Foreign key referencing raw_orders.order_id"
+          - name: payment_method
+            description: "Payment tender type (credit_card, paypal, bank_transfer, apple_pay)"
+          - name: amount
+            description: "Monetary payment amount"
+          - name: payment_status
+            description: "Settlement status (success, refunded)"
+          - name: payment_timestamp
+            description: "UTC timestamp when payment was processed"
+          - name: _ingested_at
+            description: "UTC timestamp when the ingestion batch loaded this record into BigQuery"

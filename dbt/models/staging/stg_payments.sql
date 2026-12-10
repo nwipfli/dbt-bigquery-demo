@@ -5,7 +5,14 @@
 }}
 
 with source as (
-    select * from {{ source('raw_ecommerce', 'raw_payments') }}
+    select
+        payment_id,
+        order_id,
+        payment_method,
+        amount,
+        payment_status,
+        payment_timestamp
+    from {{ source('raw_ecommerce', 'raw_payments') }}
 )
 
 select

@@ -3,24 +3,66 @@ version: 2
 models:
   - name: dim_products
     description: "Product catalog dimension with calculated margin classification"
+    config:
+      group: operations
     columns:
       - name: product_id
         description: "Primary key for products"
         tests:
           - unique
           - not_null
+      - name: product_name
+        description: "Standardized product display name"
+      - name: category
+        description: "Merchandising product category"
+      - name: price
+        description: "Catalog retail selling price"
+      - name: cost
+        description: "Unit procurement cost"
+      - name: gross_margin_per_unit
+        description: "Gross profit per unit (price - cost)"
+      - name: margin_percentage
+        description: "Gross margin percentage"
       - name: margin_tier
         description: "Classified margin tier"
         tests:
           - accepted_values:
               arguments:
                 values: ['High Margin', 'Medium Margin', 'Standard Margin']
+      - name: created_at
+        description: "UTC timestamp when product entered catalog"
 
   - name: fct_product_performance
     description: "Product sales volume and return rate performance metrics"
+    config:
+      group: operations
     columns:
       - name: product_id
         description: "Foreign key / primary dimension for product"
         tests:
           - unique
           - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_id
+      - name: product_name
+        description: "Product display name"
+      - name: category
+        description: "Merchandising product category"
+      - name: margin_tier
+        description: "Classified margin tier"
+      - name: price
+        description: "Catalog retail selling price"
+      - name: cost
+        description: "Unit procurement cost"
+      - name: total_units_ordered
+        description: "Total units ordered across all order statuses"
+      - name: total_units_returned
+        description: "Total units returned by customers"
+      - name: total_gross_sales
+        description: "Gross sales amount across all order statuses"
+      - name: net_sales_amount
+        description: "Net sales amount for completed and shipped orders"
+      - name: return_rate_percentage
+        description: "Percentage of ordered units that were returned"

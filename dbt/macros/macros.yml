@@ -1,0 +1,32 @@
+version: 2
+
+macros:
+  - name: generate_schema_name
+    description: "Routes dbt custom schemas to <DBT_DATASET_PREFIX>_<custom_schema_name> in BigQuery."
+    arguments:
+      - name: custom_schema_name
+        type: string
+        description: "The custom schema configured on a model, seed, or snapshot."
+      - name: node
+        type: any
+        description: "The dbt graph node metadata dictionary."
+
+  - name: calculate_margin_percentage
+    description: "Calculates gross profit margin percentage safely using safe_divide rounded to 2 decimal places."
+    arguments:
+      - name: price_col
+        type: string
+        description: "SQL column or expression representing unit selling price."
+      - name: cost_col
+        type: string
+        description: "SQL column or expression representing unit product cost."
+
+  - name: classify_customer_tier
+    description: "Classifies customers into VIP, Regular, Occasional, or Prospect tiers based on net lifetime spend and order count."
+    arguments:
+      - name: net_spend_expr
+        type: string
+        description: "SQL expression for cumulative customer net spend."
+      - name: orders_count_expr
+        type: string
+        description: "SQL expression for cumulative customer order count."

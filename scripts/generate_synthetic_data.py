@@ -36,7 +36,8 @@ def get_bigquery_client():
 def generate_and_load_data():
     client = get_bigquery_client()
     raw_dataset_ref = f"{PROJECT_ID}.{RAW_DATASET_ID}"
-    print(f"Target BigQuery Dataset: {raw_dataset_ref} (Location: {REGION})")
+    ingested_at = datetime.now(timezone.utc).isoformat()
+    print(f"Target BigQuery Dataset: {raw_dataset_ref} (Location: {REGION}, Ingested At: {ingested_at})")
 
     # 1. Generate Products
     print("Generating products...")
@@ -61,6 +62,7 @@ def generate_and_load_data():
             "price": float(price),
             "cost": float(cost),
             "created_at": created_at,
+            "_ingested_at": ingested_at,
         })
 
     # 2. Generate Customers
@@ -83,6 +85,7 @@ def generate_and_load_data():
             "email": email,
             "country": country,
             "signup_date": signup_date,
+            "_ingested_at": ingested_at,
         })
 
     # 3. Generate Orders & Order Items & Payments
@@ -123,6 +126,7 @@ def generate_and_load_data():
                 "product_id": prod["product_id"],
                 "quantity": qty,
                 "unit_price": float(unit_price),
+                "_ingested_at": ingested_at,
             })
             order_item_counter += 1
 
@@ -131,6 +135,7 @@ def generate_and_load_data():
             "customer_id": customer["customer_id"],
             "order_status": status,
             "order_timestamp": order_timestamp,
+            "_ingested_at": ingested_at,
         })
 
         # Generate payment if order is not cancelled
@@ -143,6 +148,7 @@ def generate_and_load_data():
                 "amount": round(order_total, 2),
                 "payment_status": pay_status,
                 "payment_timestamp": order_timestamp,
+                "_ingested_at": ingested_at,
             })
             payment_counter += 1
 
@@ -155,6 +161,7 @@ def generate_and_load_data():
             bigquery.SchemaField("price", "NUMERIC", mode="REQUIRED"),
             bigquery.SchemaField("cost", "NUMERIC", mode="REQUIRED"),
             bigquery.SchemaField("created_at", "TIMESTAMP", mode="REQUIRED"),
+            bigquery.SchemaField("_ingested_at", "TIMESTAMP", mode="REQUIRED"),
         ],
         "raw_customers": [
             bigquery.SchemaField("customer_id", "STRING", mode="REQUIRED"),
@@ -163,12 +170,14 @@ def generate_and_load_data():
             bigquery.SchemaField("email", "STRING", mode="REQUIRED"),
             bigquery.SchemaField("country", "STRING", mode="REQUIRED"),
             bigquery.SchemaField("signup_date", "TIMESTAMP", mode="REQUIRED"),
+            bigquery.SchemaField("_ingested_at", "TIMESTAMP", mode="REQUIRED"),
         ],
         "raw_orders": [
             bigquery.SchemaField("order_id", "STRING", mode="REQUIRED"),
             bigquery.SchemaField("customer_id", "STRING", mode="REQUIRED"),
             bigquery.SchemaField("order_status", "STRING", mode="REQUIRED"),
             bigquery.SchemaField("order_timestamp", "TIMESTAMP", mode="REQUIRED"),
+            bigquery.SchemaField("_ingested_at", "TIMESTAMP", mode="REQUIRED"),
         ],
         "raw_order_items": [
             bigquery.SchemaField("order_item_id", "STRING", mode="REQUIRED"),
@@ -176,6 +185,7 @@ def generate_and_load_data():
             bigquery.SchemaField("product_id", "STRING", mode="REQUIRED"),
             bigquery.SchemaField("quantity", "INT64", mode="REQUIRED"),
             bigquery.SchemaField("unit_price", "NUMERIC", mode="REQUIRED"),
+            bigquery.SchemaField("_ingested_at", "TIMESTAMP", mode="REQUIRED"),
         ],
         "raw_payments": [
             bigquery.SchemaField("payment_id", "STRING", mode="REQUIRED"),
@@ -184,6 +194,7 @@ def generate_and_load_data():
             bigquery.SchemaField("amount", "NUMERIC", mode="REQUIRED"),
             bigquery.SchemaField("payment_status", "STRING", mode="REQUIRED"),
             bigquery.SchemaField("payment_timestamp", "TIMESTAMP", mode="REQUIRED"),
+            bigquery.SchemaField("_ingested_at", "TIMESTAMP", mode="REQUIRED"),
         ],
     }
 
@@ -200,6 +211,11 @@ def generate_and_load_data():
         job_config = bigquery.LoadJobConfig(
             schema=schemas[table_name],
             write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+            labels={
+                "datacloud": "antigravity",
+                "env": "demo",
+                "pipeline": "synthetic_ingestion",
+            },
         )
         print(f"Loading {len(rows)} rows into {table_ref}...")
         job = client.load_table_from_json(rows, table_ref, job_config=job_config)

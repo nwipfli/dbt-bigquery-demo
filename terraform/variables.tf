@@ -20,3 +20,9 @@ variable "entry_group_id" {
   type        = string
   default     = "dbt-metadata-ingestion"
 }
+
+variable "runner_impersonators" {
+  description = "Optional list of IAM members (e.g., user:alice@example.com) granted roles/iam.serviceAccountTokenCreator on the dbt runner service account."
+  type        = list(string)
+  default     = []
+}

@@ -1,0 +1,109 @@
+version: 2
+
+semantic_models:
+  - name: orders_semantic
+    description: "Semantic model over order-grain financial facts for revenue and order volume metrics."
+    model: ref('fct_orders')
+    defaults:
+      agg_time_dimension: order_date
+    entities:
+      - name: order
+        type: primary
+        expr: order_id
+      - name: customer
+        type: foreign
+        expr: customer_id
+    dimensions:
+      - name: order_date
+        type: time
+        type_params:
+          time_granularity: day
+      - name: order_status
+        type: categorical
+      - name: is_paid
+        type: categorical
+    measures:
+      - name: net_revenue_measure
+        description: "Recognized net order revenue across completed and shipped orders"
+        agg: sum
+        expr: net_order_revenue
+      - name: gross_revenue_measure
+        description: "Gross order value prior to refunds and cancellations"
+        agg: sum
+        expr: gross_order_amount
+      - name: order_count
+        description: "Distinct count of orders"
+        agg: count
+        expr: order_id
+
+  - name: customers_semantic
+    description: "Semantic model over Customer 360 dimension for tier, region, and registration metrics."
+    model: ref('dim_customers')
+    defaults:
+      agg_time_dimension: signup_day
+    entities:
+      - name: customer
+        type: primary
+        expr: customer_id
+    dimensions:
+      - name: signup_day
+        type: time
+        expr: date(signup_date)
+        type_params:
+          time_granularity: day
+      - name: customer_tier
+        type: categorical
+      - name: country
+        type: categorical
+      - name: sales_region
+        type: categorical
+    measures:
+      - name: registered_customers
+        description: "Count of registered customers"
+        agg: count
+        expr: customer_id
+
+metrics:
+  - name: net_revenue
+    description: "Total recognized net revenue from orders"
+    label: "Net Revenue"
+    type: simple
+    config:
+      group: finance
+    type_params:
+      measure: net_revenue_measure
+
+  - name: total_orders_metric
+    description: "Total number of placed orders"
+    label: "Total Orders"
+    type: simple
+    config:
+      group: finance
+    type_params:
+      measure: order_count
+
+  - name: average_order_value_metric
+    description: "Average recognized net revenue per order"
+    label: "Average Order Value"
+    type: ratio
+    config:
+      group: finance
+    type_params:
+      numerator: net_revenue
+      denominator: total_orders_metric
+
+saved_queries:
+  - name: regional_revenue_by_tier
+    description: "Daily net revenue, order count, and AOV sliced by customer tier and commercial sales region."
+    label: "Regional Revenue by Customer Tier"
+    query_params:
+      metrics:
+        - net_revenue
+        - total_orders_metric
+        - average_order_value_metric
+      group_by:
+        - TimeDimension('metric_time', 'day')
+        - Dimension('customer__customer_tier')
+        - Dimension('customer__sales_region')
+      where:
+        - "{{ Dimension('order__order_status') }} != 'cancelled'"

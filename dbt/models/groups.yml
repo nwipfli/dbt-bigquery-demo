@@ -1,0 +1,20 @@
+version: 2
+
+groups:
+  - name: finance
+    description: "Revenue accounting, order payment reconciliation, and daily financial reporting models."
+    owner:
+      name: Finance Analytics Engineering
+      email: finance-data@example.com
+
+  - name: marketing
+    description: "Customer 360 segmentation, geographic region enrichment, and cohort lifetime value analytics."
+    owner:
+      name: Growth & Marketing Analytics
+      email: marketing-data@example.com
+
+  - name: operations
+    description: "Product catalog governance, SCD Type-2 history snapshots, margin tiers, and return rate analytics."
+    owner:
+      name: Merchandising & Ops Analytics
+      email: ops-data@example.com

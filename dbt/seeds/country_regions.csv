@@ -1,0 +1,8 @@
+country_code,country_name,sales_region,currency_code
+US,United States,AMER,USD
+CA,Canada,AMER,CAD
+GB,United Kingdom,EMEA,GBP
+DE,Germany,EMEA,EUR
+FR,France,EMEA,EUR
+AU,Australia,APAC,AUD
+JP,Japan,APAC,JPY

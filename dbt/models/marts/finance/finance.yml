@@ -3,22 +3,148 @@ version: 2
 models:
   - name: fct_orders
     description: "Order grain fact table enriched with line item totals and payment reconciliations"
+    config:
+      group: finance
+      access: public
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        columns: [order_id]
     columns:
       - name: order_id
         description: "Primary key for orders"
+        data_type: string
+        constraints:
+          - type: not_null
         tests:
           - unique
           - not_null
       - name: customer_id
-        description: "Foreign key to customers"
+        description: "Foreign key referencing stg_customers.customer_id"
+        data_type: string
+        constraints:
+          - type: not_null
         tests:
           - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
+      - name: order_status
+        description: "Normalized order lifecycle status (completed, shipped, cancelled, returned)"
+        data_type: string
+        constraints:
+          - type: not_null
+      - name: order_date
+        description: "Calendar date when order was placed (partition key)"
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: order_timestamp
+        description: "UTC timestamp when order was placed"
+        data_type: timestamp
+        constraints:
+          - type: not_null
+      - name: total_items_count
+        description: "Count of distinct line items in the order"
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: total_units_count
+        description: "Total unit quantity ordered across all line items"
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: gross_order_amount
+        description: "Sum of line item totals before cancellations or refunds"
+        data_type: numeric
+        constraints:
+          - type: not_null
+      - name: total_paid_amount
+        description: "Total settled payment amount across successful transactions"
+        data_type: numeric
+        constraints:
+          - type: not_null
+      - name: total_refunded_amount
+        description: "Total refunded payment amount for returned orders"
+        data_type: numeric
+        constraints:
+          - type: not_null
+      - name: net_order_revenue
+        description: "Recognized net revenue (gross minus refunds for completed/shipped orders, 0 otherwise)"
+        data_type: numeric
+        constraints:
+          - type: not_null
+      - name: is_paid
+        description: "Boolean flag indicating positive settled payment amount"
+        data_type: bool
+        constraints:
+          - type: not_null
 
   - name: fct_daily_revenue
     description: "Daily aggregated financial reporting table"
+    config:
+      group: finance
     columns:
       - name: order_date
-        description: "Date of business reporting"
+        description: "Date of business reporting (partition key)"
         tests:
           - unique
           - not_null
+      - name: total_orders
+        description: "Total order volume placed on order_date"
+      - name: completed_orders
+        description: "Count of completed or shipped orders"
+      - name: cancelled_orders
+        description: "Count of cancelled orders"
+      - name: returned_orders
+        description: "Count of returned orders"
+      - name: total_gross_revenue
+        description: "Sum of gross order amounts across all orders"
+      - name: total_net_revenue
+        description: "Sum of recognized net order revenue"
+      - name: average_order_value
+        description: "Average net revenue per completed/shipped order"
+
+  - name: time_spine_daily
+    description: "Daily calendar dimension serving as the standard MetricFlow time spine"
+    config:
+      group: finance
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_day
+        description: "Calendar date at day granularity"
+        granularity: day
+        tests:
+          - unique
+          - not_null
+
+unit_tests:
+  - name: test_fct_orders_revenue_reconciliation
+    description: "Validates net_order_revenue and is_paid calculations across completed, returned, and cancelled orders."
+    model: fct_orders
+    overrides:
+      macros:
+        is_incremental: false
+    given:
+      - input: ref('stg_orders')
+        rows:
+          - {order_id: 'ORD-1', customer_id: 'C-1', order_status: 'completed', order_date: '2026-01-10', order_timestamp: '2026-01-10T10:00:00Z'}
+          - {order_id: 'ORD-2', customer_id: 'C-2', order_status: 'returned', order_date: '2026-01-10', order_timestamp: '2026-01-10T11:00:00Z'}
+          - {order_id: 'ORD-3', customer_id: 'C-3', order_status: 'cancelled', order_date: '2026-01-10', order_timestamp: '2026-01-10T12:00:00Z'}
+      - input: ref('stg_order_items')
+        rows:
+          - {order_item_id: 'I-1', order_id: 'ORD-1', product_id: 'P-1', quantity: 2, unit_price: 50, line_total: 100}
+          - {order_item_id: 'I-2', order_id: 'ORD-2', product_id: 'P-1', quantity: 1, unit_price: 75, line_total: 75}
+          - {order_item_id: 'I-3', order_id: 'ORD-3', product_id: 'P-1', quantity: 1, unit_price: 40, line_total: 40}
+      - input: ref('stg_payments')
+        rows:
+          - {payment_id: 'PAY-1', order_id: 'ORD-1', payment_method: 'credit_card', payment_amount: 100, payment_status: 'success', payment_timestamp: '2026-01-10T10:00:00Z', payment_date: '2026-01-10'}
+          - {payment_id: 'PAY-2', order_id: 'ORD-2', payment_method: 'paypal', payment_amount: 75, payment_status: 'refunded', payment_timestamp: '2026-01-10T11:00:00Z', payment_date: '2026-01-10'}
+    expect:
+      rows:
+        - {order_id: 'ORD-1', total_items_count: 1, total_units_count: 2, gross_order_amount: 100, total_paid_amount: 100, total_refunded_amount: 0, net_order_revenue: 100, is_paid: true}
+        - {order_id: 'ORD-2', total_items_count: 1, total_units_count: 1, gross_order_amount: 75, total_paid_amount: 0, total_refunded_amount: 75, net_order_revenue: 0, is_paid: false}
+        - {order_id: 'ORD-3', total_items_count: 1, total_units_count: 1, gross_order_amount: 40, total_paid_amount: 0, total_refunded_amount: 0, net_order_revenue: 0, is_paid: false}

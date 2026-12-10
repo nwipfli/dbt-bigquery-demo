@@ -5,7 +5,12 @@
 }}
 
 with source as (
-    select * from {{ source('raw_ecommerce', 'raw_orders') }}
+    select
+        order_id,
+        customer_id,
+        order_status,
+        order_timestamp
+    from {{ source('raw_ecommerce', 'raw_orders') }}
 )
 
 select

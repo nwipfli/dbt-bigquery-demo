@@ -5,7 +5,15 @@
 }}
 
 with source as (
-    select * from {{ source('raw_ecommerce', 'raw_products') }}
+    select
+        product_id,
+        product_name,
+        category,
+        price,
+        cost,
+        created_at,
+        _ingested_at
+    from {{ source('raw_ecommerce', 'raw_products') }}
 )
 
 select
@@ -15,6 +23,7 @@ select
     cast(price as numeric) as price,
     cast(cost as numeric) as cost,
     cast(price - cost as numeric) as gross_margin_per_unit,
-    round(safe_divide(price - cost, price) * 100, 2) as margin_percentage,
-    created_at
+    {{ calculate_margin_percentage('price', 'cost') }} as margin_percentage,
+    created_at,
+    _ingested_at
 from source

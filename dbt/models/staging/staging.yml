@@ -3,6 +3,9 @@ version: 2
 models:
   - name: stg_customers
     description: "Standardized customer records"
+    config:
+      group: marketing
+      access: protected
     columns:
       - name: customer_id
         description: "Unique identifier for customers"
@@ -11,49 +14,144 @@ models:
           - not_null
       - name: first_name
         description: "Standardized customer first name (synthetic mock data)"
-        meta:
-          is_synthetic: true
+        config:
+          meta:
+            is_synthetic: true
       - name: last_name
         description: "Standardized customer last name (synthetic mock data)"
-        meta:
-          is_synthetic: true
+        config:
+          meta:
+            is_synthetic: true
       - name: email
         description: "Standardized lowercased customer email (RFC 2606 compliant @example.com)"
-        meta:
-          is_synthetic: true
+        config:
+          meta:
+            is_synthetic: true
+      - name: country
+        description: "Standardized uppercase ISO 3166-1 alpha-2 country code"
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('country_regions')
+                field: country_code
+      - name: signup_date
+        description: "UTC timestamp when customer registered"
 
   - name: stg_products
-    description: "Cleaned product catalog with margins"
+    description: "Cleaned product catalog with unit margin and percentage calculations"
+    config:
+      group: operations
+      access: protected
     columns:
       - name: product_id
         description: "Unique identifier for products"
         tests:
           - unique
           - not_null
+      - name: product_name
+        description: "Trimmed product display name"
+      - name: category
+        description: "Trimmed merchandising category"
+      - name: price
+        description: "Catalog retail selling price"
+      - name: cost
+        description: "Unit procurement cost"
+      - name: gross_margin_per_unit
+        description: "Gross profit per unit (price - cost)"
+      - name: margin_percentage
+        description: "Gross margin percentage calculated via calculate_margin_percentage macro"
+      - name: created_at
+        description: "UTC timestamp when product entered catalog"
+      - name: _ingested_at
+        description: "UTC ingestion batch timestamp used for snapshot tracking"
 
   - name: stg_orders
-    description: "Order transactions with status"
+    description: "Order transactions with normalized status and order_date"
+    config:
+      group: finance
+      access: protected
     columns:
       - name: order_id
         description: "Unique identifier for orders"
         tests:
           - unique
           - not_null
+      - name: customer_id
+        description: "Foreign key referencing stg_customers.customer_id"
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
+      - name: order_status
+        description: "Normalized lowercase order lifecycle status"
+      - name: order_timestamp
+        description: "UTC timestamp when the order was placed"
+      - name: order_date
+        description: "Calendar date derived from order_timestamp"
 
   - name: stg_order_items
     description: "Order line item details with calculated line total"
+    config:
+      group: finance
+      access: protected
     columns:
       - name: order_item_id
         description: "Unique identifier for line items"
         tests:
           - unique
           - not_null
+      - name: order_id
+        description: "Foreign key referencing stg_orders.order_id"
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: product_id
+        description: "Foreign key referencing stg_products.product_id"
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_products')
+                field: product_id
+      - name: quantity
+        description: "Number of units purchased in this line item"
+      - name: unit_price
+        description: "Unit selling price at order time"
+      - name: line_total
+        description: "Calculated line item gross amount (quantity * unit_price)"
 
   - name: stg_payments
     description: "Payments processed for orders"
+    config:
+      group: finance
+      access: protected
     columns:
       - name: payment_id
         description: "Unique identifier for payments"
         tests:
           - unique
           - not_null
+      - name: order_id
+        description: "Foreign key referencing stg_orders.order_id"
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: payment_method
+        description: "Normalized lowercase payment tender type"
+      - name: payment_amount
+        description: "Monetary amount settled or refunded"
+      - name: payment_status
+        description: "Normalized lowercase settlement status (success, refunded)"
+      - name: payment_timestamp
+        description: "UTC timestamp when payment was processed"
+      - name: payment_date
+        description: "Calendar date derived from payment_timestamp"
