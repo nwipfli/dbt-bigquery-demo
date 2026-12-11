@@ -54,10 +54,11 @@ flowchart TD
         gen --> raw_tables["Raw Tables (ecommerce_raw)\n5 tables + _ingested_at"]
     end
 
-    subgraph dbtExec ["3. dbt Lifecycle & Prerequisites"]
+    subgraph dbtExec ["3. dbt Lifecycle & OpenLineage Emission"]
         debug["dbt debug"] --> fresh["dbt source freshness"]
         fresh --> art_fresh["sources.json"]
-        fresh --> build["dbt build\n(seeds, models, snapshots, unit & data tests)"]
+        fresh --> build["dbt-ol build\n(seeds, models, snapshots, unit & data tests)"]
+        build --> ol_emit["OpenLineage RunEvents\n(processOpenLineageRunEvent)"]
         build --> art_man["manifest.json\nrun_results.json"]
         build --> docs["dbt docs generate --no-compile\n(or dbt parse --write-catalog on v2/Fusion)"]
         docs --> art_cat["catalog.json"]
@@ -74,7 +75,8 @@ flowchart TD
     subgraph LineageCapture ["5. Lineage, Semantic Context & Discovery"]
         raw_tables --> stg_views["Staging Views (ecommerce_staging)"]
         stg_views --> mart_tables["Mart Tables, Seed & Snapshot (ecommerce_marts)"]
-        mart_tables -.-> bq_lineage["BigQuery Studio Lineage Graph"]
+        mart_tables -.-> bq_lineage["Data Lineage Graph\n(BigQuery SQL + OpenLineage dbt Processes)"]
+        ol_emit -.-> bq_lineage
         kc_entries -.-> kc_search["Knowledge Catalog Search, lookupEntryLinks & lookupContext"]
     end
 
@@ -86,7 +88,7 @@ flowchart TD
 
     class tf_apis,tf_bq,tf_gcs,tf_eg,tf_sa infraNode;
     class gen,raw_tables dataNode;
-    class debug,fresh,art_fresh,build,art_man,docs,art_cat dbtNode;
+    class debug,fresh,art_fresh,build,ol_emit,art_man,docs,art_cat dbtNode;
     class gcloud_cmd,upload,kc_job,kc_entries kcNode;
     class stg_views,mart_tables,bq_lineage,kc_search discNode;
 ```
@@ -224,9 +226,21 @@ Provisioned automatically via [terraform/main.tf](terraform/main.tf):
 - **Knowledge Catalog Entry Group**: `google_dataplex_entry_group` (default ID: `dbt-metadata-ingestion`).
 - **GCS Staging Bucket**: `google_storage_bucket` (`${PROJECT_ID}-${PREFIX}-dbt-staging`) with `public_access_prevention = "enforced"` and a 7-day lifecycle rule.
 - **Knowledge Catalog Service Agent**: Explicitly initialized via `google_project_service_identity` and granted `roles/storage.objectViewer` on the staging bucket.
-- **Dedicated Runner Service Account**: `${PREFIX}-dbt-runner` granted least-privilege Dataplex (`roles/dataplex.metadataJobOwner`, `roles/dataplex.entryGroupOwner`, `roles/dataplex.entryOwner`, `roles/dataplex.catalogViewer`), BigQuery (`roles/bigquery.jobUser`, `roles/bigquery.dataEditor`), and staging bucket (`roles/storage.objectAdmin`) roles.
+- **Dedicated Runner Service Account**: `${PREFIX}-dbt-runner` granted least-privilege Dataplex (`roles/dataplex.metadataJobOwner`, `roles/dataplex.entryGroupOwner`, `roles/dataplex.entryOwner`, `roles/dataplex.catalogViewer`), Data Lineage (`roles/datalineage.producer`), BigQuery (`roles/bigquery.jobUser`, `roles/bigquery.dataEditor`), and staging bucket (`roles/storage.objectAdmin`) roles.
 
-### 4. Running the Metadata Ingestion Job
+### 4. OpenLineage + Data Lineage API Integration (`dbt-ol`)
+
+`gcloud dataplex dbt metadata-jobs create` creates Knowledge Catalog `Entry` and `EntryLink` relationships (`reference` links between `dbt-model`/`dbt-seed`/`dbt-snapshot` and `@bigquery` tables, plus `schema-join` links), which are distinct from the **Data Lineage API** (`datalineage.googleapis.com`) graph shown in the Console **Lineage** tab.
+
+To surface dbt execution processes directly in the **Lineage** tab alongside BigQuery's native SQL lineage, `run_demo.sh` uses **`openlineage-dbt` (`dbt-ol build`)** configured with the OpenLineage HTTP transport targeting:
+```text
+https://datalineage.googleapis.com/v1/projects/${GCP_PROJECT_ID}/locations/${GCP_REGION}:processOpenLineageRunEvent
+```
+- Sets `OPENLINEAGE_NAMESPACE` (default: `${DBT_DATASET_PREFIX}_dbt`) and sends `X-Goog-User-Project: ${GCP_PROJECT_ID}` + OAuth bearer auth.
+- Registers per-model and per-test OpenLineage `Process` and `Run` records (with `dbt` adapter version and BigQuery job metadata) in `datalineage.googleapis.com`.
+- Pass `--skip-openlineage` to `./run_demo.sh` to fall back to plain `dbt build`.
+
+### 5. Running the Metadata Ingestion Job
 
 `run_demo.sh` invokes the GA command with a timestamped job ID:
 
@@ -258,7 +272,7 @@ gcloud dataplex dbt metadata-jobs create "dbt-demo-$(date -u +%Y%m%d-%H%M%S)" \
 ├── .gitignore                         # Standard ignore rules
 ├── pyproject.toml                     # uv Python project configuration (dbt-bigquery >= 1.11.0)
 ├── uv.lock                            # Locked Python dependencies (generated locally, gitignored)
-├── run_demo.sh                        # End-to-end orchestrator (--skip-infra, --aspects-only, --validate-only, --simulate-dq-failure)
+├── run_demo.sh                        # End-to-end orchestrator (--skip-infra, --aspects-only, --validate-only, --skip-openlineage, --simulate-dq-failure)
 ├── cleanup.sh                         # Automated resource destruction script
 ├── README.md                          # Complete demo guide & documentation
 │

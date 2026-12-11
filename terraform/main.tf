@@ -43,6 +43,7 @@ locals {
     "roles/dataplex.entryGroupOwner",
     "roles/dataplex.entryOwner",
     "roles/dataplex.catalogViewer",
+    "roles/datalineage.producer",
     "roles/bigquery.jobUser",
     "roles/bigquery.dataEditor",
     "roles/serviceusage.serviceUsageConsumer"

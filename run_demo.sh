@@ -12,6 +12,7 @@ cd "${SCRIPT_DIR}"
 ASPECTS_ONLY=false
 VALIDATE_ONLY=false
 SKIP_INFRA=false
+SKIP_OPENLINEAGE=false
 SIMULATE_DQ_FAILURE=false
 
 for arg in "$@"; do
@@ -28,6 +29,9 @@ for arg in "$@"; do
         --skip-infra)
             SKIP_INFRA=true
             ;;
+        --skip-openlineage)
+            SKIP_OPENLINEAGE=true
+            ;;
         --simulate-dq-failure)
             SIMULATE_DQ_FAILURE=true
             ;;
@@ -39,6 +43,7 @@ Options:
   --skip-infra           Skip Terraform apply and synthetic data load (incremental re-run)
   --aspects-only         Run Knowledge Catalog import with --aspects-only
   --validate-only        Run Knowledge Catalog import with --validate-only
+  --skip-openlineage     Use plain 'dbt build' instead of 'dbt-ol build' (skip Data Lineage OpenLineage emission)
   --simulate-dq-failure  Trigger a simulated dbt test failure and verify verdict ingestion
   --destroy, --clean     Destroy provisioned resources via ./cleanup.sh
   -h, --help             Show this help message
@@ -118,6 +123,7 @@ echo "    Region:               ${GCP_REGION}"
 echo "    Dataset Prefix:       ${DBT_DATASET_PREFIX}"
 echo "    Dataplex Entry Group: ${DATAPLEX_ENTRY_GROUP}"
 echo "    Skip Infra:           ${SKIP_INFRA}"
+echo "    Skip OpenLineage:     ${SKIP_OPENLINEAGE}"
 echo "    Aspects Only:         ${ASPECTS_ONLY}"
 echo "    Validate Only:        ${VALIDATE_ONLY}"
 if [[ -n "${DBT_IMPERSONATE_SA:-}" ]]; then
@@ -167,13 +173,32 @@ if [[ "${freshness_rc}" -ne 0 ]]; then
 fi
 
 echo ""
-echo "--> [2/3] Running 'dbt build' (seeds, models, snapshots, unit & data tests; generates manifest.json & run_results.json)..."
 build_rc=0
+DBT_BUILD_EXTRA_ARGS=()
 if [[ "${SIMULATE_DQ_FAILURE}" == "true" ]]; then
-    uv run dbt build --project-dir dbt --profiles-dir dbt ${DBT_TARGET_ARGS[@]+"${DBT_TARGET_ARGS[@]}"} --vars '{"simulate_dq_failure": true}' || build_rc=$?
-else
-    uv run dbt build --project-dir dbt --profiles-dir dbt ${DBT_TARGET_ARGS[@]+"${DBT_TARGET_ARGS[@]}"} || build_rc=$?
+    DBT_BUILD_EXTRA_ARGS+=(--vars '{"simulate_dq_failure": true}')
 fi
+
+if [[ "${SKIP_OPENLINEAGE}" == "false" ]]; then
+    echo "--> [2/3] Running 'dbt-ol build' (executes dbt build + emits OpenLineage RunEvents to Data Lineage API)..."
+    OL_ACCESS_TOKEN="$(gcloud auth print-access-token --quiet ${GCLOUD_IMPERSONATE_ARGS[@]+"${GCLOUD_IMPERSONATE_ARGS[@]}"})"
+    export OPENLINEAGE_NAMESPACE="${OPENLINEAGE_NAMESPACE:-${DBT_DATASET_PREFIX}_dbt}"
+    export OPENLINEAGE__TRANSPORT__TYPE="http"
+    export OPENLINEAGE__TRANSPORT__URL="https://datalineage.googleapis.com"
+    export OPENLINEAGE__TRANSPORT__ENDPOINT="v1/projects/${GCP_PROJECT_ID}/locations/${GCP_REGION}:processOpenLineageRunEvent"
+    export OPENLINEAGE__TRANSPORT__TIMEOUT="30.0"
+    export OPENLINEAGE__TRANSPORT__AUTH__TYPE="api_key"
+    export OPENLINEAGE__TRANSPORT__AUTH__API_KEY="${OL_ACCESS_TOKEN}"
+    export OPENLINEAGE__TRANSPORT__CUSTOM_HEADERS="{\"X-Goog-User-Project\": \"${GCP_PROJECT_ID}\"}"
+
+    uv run dbt-ol build --project-dir dbt --profiles-dir dbt ${DBT_TARGET_ARGS[@]+"${DBT_TARGET_ARGS[@]}"} ${DBT_BUILD_EXTRA_ARGS[@]+"${DBT_BUILD_EXTRA_ARGS[@]}"} || build_rc=$?
+
+    unset OL_ACCESS_TOKEN OPENLINEAGE__TRANSPORT__AUTH__API_KEY
+else
+    echo "--> [2/3] Running 'dbt build' (seeds, models, snapshots, unit & data tests; generates manifest.json & run_results.json)..."
+    uv run dbt build --project-dir dbt --profiles-dir dbt ${DBT_TARGET_ARGS[@]+"${DBT_TARGET_ARGS[@]}"} ${DBT_BUILD_EXTRA_ARGS[@]+"${DBT_BUILD_EXTRA_ARGS[@]}"} || build_rc=$?
+fi
+
 if [[ "${build_rc}" -ne 0 ]]; then
     echo "    [NOTICE] dbt build exited with code ${build_rc}; continuing to capture catalog.json and import test verdicts."
 fi
@@ -258,6 +283,21 @@ for etype, count in sorted(counts.items()):
     print(f'      - {etype}: {count}')
 "
     echo ""
+    if [[ "${SKIP_OPENLINEAGE}" == "false" ]]; then
+        echo "--> Verifying OpenLineage processes in Data Lineage API:"
+        uv run python -c "
+import json, urllib.request, google.auth, google.auth.transport.requests
+creds, _ = google.auth.default(scopes=['https://www.googleapis.com/auth/cloud-platform'])
+creds.refresh(google.auth.transport.requests.Request())
+headers = {'Authorization': f'Bearer {creds.token}', 'X-Goog-User-Project': '${GCP_PROJECT_ID}'}
+url = 'https://datalineage.googleapis.com/v1/projects/${GCP_PROJECT_ID}/locations/${GCP_REGION}/processes?pageSize=200'
+with urllib.request.urlopen(urllib.request.Request(url, headers=headers)) as resp:
+    procs = json.loads(resp.read().decode()).get('processes', [])
+ol_procs = [p for p in procs if (p.get('origin') or {}).get('sourceType') != 'BIGQUERY']
+print(f'    Total Data Lineage processes: {len(procs)} (OpenLineage/non-BQ: {len(ol_procs)})')
+"
+        echo ""
+    fi
 fi
 
 echo "==================================================================="
